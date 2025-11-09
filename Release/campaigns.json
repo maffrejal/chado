@@ -1,0 +1,18 @@
+[
+    {
+        "id": "cmp_690e8ebc1553d",
+        "name": "Daily Pooja",
+        "description": "gagda",
+        "goal": 555,
+        "raised": 0,
+        "endDate": "2025-12-31"
+    },
+    {
+        "id": "cmp_690f2b97ce774",
+        "name": "test",
+        "description": "test",
+        "goal": 55555,
+        "raised": 0,
+        "endDate": "2027-12-31"
+    }
+]

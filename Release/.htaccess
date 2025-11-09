@@ -1,0 +1,3 @@
+<IfModule mod_headers.c>
+Header set Content-Security-Policy "default-src 'self' https://svdbs.org https://*.svdbs.org; connect-src 'self' https://svdbs.org https://*.svdbs.org https://svdbs.org/chado; script-src 'self' 'unsafe-inline' https://svdbs.org https://*.svdbs.org; style-src 'self' 'unsafe-inline' https://svdbs.org https://*.svdbs.org; img-src 'self' data: https://svdbs.org https://*.svdbs.org"
+</IfModule>

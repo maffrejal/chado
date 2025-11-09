@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chado – Charity Donation Platform</title>
+
+  <!-- Relaxed CSP for localhost (allows inline + local scripts) -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self' https://svdbs.org https://*.svdbs.org https://img1.wsimg.com;
+               connect-src 'self' https://svdbs.org https://*.svdbs.org https://img1.wsimg.com;
+               script-src 'self' 'unsafe-inline' https://svdbs.org https://*.svdbs.org https://img1.wsimg.com;
+               style-src 'self' 'unsafe-inline';
+               img-src 'self' data: https://svdbs.org https://*.svdbs.org https://img1.wsimg.com;">
+  <style>
+    body{font-family:'Segoe UI',sans-serif;background:linear-gradient(135deg,#667eea,#764ba2);margin:0;color:#333;}
+    .container{max-width:1200px;margin:auto;padding:20px;}
+    .header{text-align:center;color:#fff;margin-bottom:30px;}
+    .nav-tabs{display:flex;gap:10px;justify-content:center;margin-bottom:30px;}
+    .nav-tab{padding:10px 20px;border:none;border-radius:8px;background:rgba(255,255,255,0.15);color:white;cursor:pointer;}
+    .nav-tab.active{background:rgba(255,255,255,0.35);}
+    .tab-content{display:none;background:#fff;border-radius:15px;padding:30px;}
+    .tab-content.active{display:block;}
+    .form-group{margin-bottom:15px;}label{font-weight:bold;display:block;margin-bottom:5px;}
+    input,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid #ccc;}
+    .btn{padding:10px 20px;border:none;border-radius:8px;cursor:pointer;color:#fff;background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);}
+    .btn-secondary{background:#6c757d;}
+    .campaign-card{border:1px solid #ddd;border-radius:10px;padding:20px;margin-bottom:15px;background:#f9f9f9;}
+    .qr-code-container{text-align:center;margin-top:10px;padding:10px;background:#fff;border-radius:8px;border:1px solid #eee;}
+    .success-message{background:#d4edda;padding:20px;border-radius:10px;color:#155724;text-align:center;}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Chado</h1>
+      <p>Empowering Change Through Digital Donations</p>
+    </div>
+
+    <div class="nav-tabs">
+      <button class="nav-tab active" data-tab="admin">Admin</button>
+      <button class="nav-tab" data-tab="campaigns">Campaigns</button>
+      <button class="nav-tab" data-tab="donations">Donations</button>
+    </div>
+
+    <!-- Admin -->
+    <div id="admin" class="tab-content active">
+      <h2>Create New Campaign</h2>
+      <form id="campaignForm">
+        <div class="form-group"><label>Name</label><input id="campaignName" required></div>
+        <div class="form-group"><label>Description</label><textarea id="campaignDescription" required></textarea></div>
+        <div class="form-group"><label>Goal ($)</label><input type="number" id="campaignGoal" min="1" required></div>
+        <div class="form-group"><label>End Date</label><input type="date" id="campaignEndDate" required></div>
+        <button class="btn" type="submit">Create Campaign</button>
+      </form>
+      <h3 style="margin-top:25px;">Stats</h3>
+      <div id="campaignStats">
+        <p><strong>Total Campaigns:</strong> <span id="totalCampaigns">0</span></p>
+        <p><strong>Total Donations:</strong> $<span id="totalDonations">0</span></p>
+        <p><strong>Total Donors:</strong> <span id="totalDonors">0</span></p>
+      </div>
+    </div>
+
+    <!-- Campaigns -->
+    <div id="campaigns" class="tab-content">
+      <h2>Active Campaigns</h2>
+      <div id="campaignsList"></div>
+    </div>
+
+    <!-- Donations -->
+    <div id="donations" class="tab-content">
+      <h2>Recent Donations</h2>
+      <div id="donationsList"></div>
+    </div>
+  </div>
+
+  <!-- ✅ Load QRCode first (local copy recommended) -->
+  <script src="qrcode.browser.js"></script>
+
+  <script>
+  (() => {
+    "use strict";
+    const API_BASE = "https://svdbs.org/Chado";
+	<!--const API_BASE = ""; -->
+
+    const state = { campaigns: [], donations: [] };
+
+    const sanitize = t => { const d=document.createElement("div"); d.textContent=t; return d.textContent; };
+
+    const updateStats = () => {
+      document.getElementById("totalCampaigns").textContent = state.campaigns.length;
+      const total = state.donations.reduce((a,b)=>a+b.amount,0);
+      document.getElementById("totalDonations").textContent = total.toLocaleString();
+      const donors = new Set(state.donations.map(d=>d.email));
+      document.getElementById("totalDonors").textContent = donors.size;
+    };
+
+    const renderCampaigns = () => {
+      const container = document.getElementById("campaignsList");
+      container.innerHTML = "";
+      state.campaigns.forEach(c => {
+        const div = document.createElement("div");
+        div.className = "campaign-card";
+        div.innerHTML = `
+          <h3>${sanitize(c.name)}</h3>
+          <p>${sanitize(c.description)}</p>
+          <p><strong>Goal:</strong> $${c.goal.toLocaleString()}</p>
+          <p><strong>Raised:</strong> $${c.raised.toLocaleString()}</p>
+          <button class="btn" data-id="${c.id}">Generate QR</button>
+          <div class="qr-code-container" id="qr-${c.id}"></div>`;
+        container.appendChild(div);
+      });
+    };
+
+    const renderDonations = () => {
+      const list = document.getElementById("donationsList");
+      if (state.donations.length === 0) {
+        list.textContent = "No donations yet.";
+        return;
+      }
+      list.innerHTML = "";
+      [...state.donations].reverse().slice(0,10).forEach(d => {
+        const c = state.campaigns.find(x => x.id === d.campaignId);
+        const div = document.createElement("div");
+        div.className = "campaign-card";
+        div.innerHTML = `<strong>$${d.amount}</strong> - ${sanitize(d.name)}<br>
+          <small>Campaign: ${c ? sanitize(c.name) : "Unknown"}</small><br>
+          <small>Date: ${new Date(d.date).toLocaleString()}</small>`;
+        list.appendChild(div);
+      });
+    };
+
+    const loadData = async () => {
+      const [cRes, dRes] = await Promise.all([
+        fetch(`${API_BASE}/campaigns.php`),
+        fetch(`${API_BASE}/donations.php`)
+      ]);
+      state.campaigns = await cRes.json();
+      state.donations = await dRes.json();
+      renderCampaigns();
+      renderDonations();
+      updateStats();
+    };
+
+    document.getElementById("campaignForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const c = {
+        name: document.getElementById("campaignName").value,
+        description: document.getElementById("campaignDescription").value,
+        goal: parseFloat(document.getElementById("campaignGoal").value),
+        endDate: document.getElementById("campaignEndDate").value
+      };
+      const res = await fetch(`${API_BASE}/campaigns.php`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(c)
+      });
+      const newC = await res.json();
+      state.campaigns.push(newC);
+      renderCampaigns();
+      updateStats();
+      e.target.reset();
+      alert("✅ Campaign created successfully!");
+    });
+
+document.getElementById("campaignsList").addEventListener("click", e=>{
+  if(e.target.dataset.id){
+    const id = e.target.dataset.id;
+    const campaign = state.campaigns.find(c => c.id == id);
+
+    // Example payment URL — customize to your payment system
+    const paymentBase = "https://yourpaymentgateway.com/pay";
+
+    // Default amount or ask from campaign
+    const amount = prompt("Enter donation amount:", "500");
+
+    // Construct QR payment URL
+    const paymentUrl = `${paymentBase}?campaignId=${encodeURIComponent(id)}&amount=${encodeURIComponent(amount)}`;
+
+    const container = document.getElementById(`qr-${id}`);
+    container.textContent = "Generating QR...";
+
+    QRCode.toCanvas(paymentUrl, { width: 200 }, (err, canvas) => {
+      container.innerHTML = "";
+      if (err) {
+        container.textContent = "QR failed.";
+        return;
+      }
+      container.appendChild(canvas);
+
+      // Optional: display link text
+      const link = document.createElement("small");
+      link.textContent = paymentUrl;
+      link.style.wordBreak = "break-all";
+      container.appendChild(link);
+    });
+  }
+});
+
+    document.querySelectorAll(".nav-tab").forEach(tab => {
+      tab.addEventListener("click", e => {
+        document.querySelectorAll(".nav-tab").forEach(t => t.classList.remove("active"));
+        document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+        e.target.classList.add("active");
+        document.getElementById(e.target.dataset.tab).classList.add("active");
+      });
+    });
+
+    loadData();
+  })();
+  </script>
+</body>
+</html>
